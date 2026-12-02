@@ -26,10 +26,10 @@
         <IncludeSymbols>true</IncludeSymbols>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <EmbedUntrackedSources>true</EmbedUntrackedSources>
-        <Version>1.2.1</Version>
-        <AssemblyVersion>1.2.1</AssemblyVersion>
-        <FileVersion>1.2.1</FileVersion>
-        <PackageVersion>1.2.1</PackageVersion>
+        <Version>1.2.2</Version>
+        <AssemblyVersion>1.2.2</AssemblyVersion>
+        <FileVersion>1.2.2</FileVersion>
+        <PackageVersion>1.2.2</PackageVersion>
         <LangVersion>15</LangVersion>
     </PropertyGroup>
 
