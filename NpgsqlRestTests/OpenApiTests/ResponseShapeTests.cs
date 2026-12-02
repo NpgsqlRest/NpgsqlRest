@@ -111,6 +111,11 @@ create function oas_shape_login() returns table (name_identifier int, name text)
 comment on function oas_shape_login() is '
 HTTP POST
 login';
+
+create function oas_shape_raw_array() returns int[] language sql as $$ select array[1,2] $$;
+comment on function oas_shape_raw_array() is '
+HTTP GET
+raw';
 """);
         }
     }
@@ -245,8 +250,8 @@ namespace NpgsqlRestTests.OpenApiTests
         [Fact]
         public async Task Raw_is_text_and_not_an_array()
         {
-            (await Answered("/api/oas-shape-raw")).Should().Be("""200 application/json 1,"x" """.TrimEnd());
-            Documented("/api/oas-shape-raw").Should().Be(Ok("application/json", """{"type":"string"}"""));
+            (await Answered("/api/oas-shape-raw")).Should().Be("""200 text/plain 1,"x" """.TrimEnd());
+            Documented("/api/oas-shape-raw").Should().Be(Ok("text/plain", """{"type":"string"}"""));
         }
 
         [Fact]
@@ -336,6 +341,13 @@ namespace NpgsqlRestTests.OpenApiTests
         {
             Documented("/api/oas-shape-login", "post").Should().Be(
                 """{"200":{"description":"Signed in. The body depends on the authentication scheme","content":{"*/*":{}}}}""");
+        }
+
+        [Fact]
+        public async Task Raw_array_value_is_text_and_not_a_json_array()
+        {
+            (await Answered("/api/oas-shape-raw-array")).Should().Be("200 text/plain {1,2}");
+            Documented("/api/oas-shape-raw-array").Should().Be(Ok("text/plain", """{"type":"string"}"""));
         }
     }
 }

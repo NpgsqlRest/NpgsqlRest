@@ -97,7 +97,7 @@ internal static class OpenApiResponse
             {
                 return Ok(ContentType(endpoint, Json), new JsonObject());
             }
-            var contentType = ContentType(endpoint, descriptor.IsArray ? Json : Text);
+            var contentType = ContentType(endpoint, Text);
             if (IsJson(contentType))
             {
                 // text that the endpoint declares to be JSON: any JSON value
@@ -114,7 +114,7 @@ internal static class OpenApiResponse
         // Rows
         if (endpoint.Raw)
         {
-            return Ok(ContentType(endpoint, Json), String());
+            return Ok(ContentType(endpoint, Text), String());
         }
 
         var rowSchema = routine.ReturnsUnnamedSet && routine.ColumnsTypeDescriptor is { Length: > 0 }

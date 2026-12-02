@@ -91,7 +91,8 @@ public class RawResponseUsingParamsTests(TestFixture test)
         var response = await result.Content.ReadAsStringAsync();
 
         result?.StatusCode.Should().Be(HttpStatusCode.OK);
-        result?.Content?.Headers?.ContentType?.MediaType.Should().Be("application/json");
+        // raw is text, not JSON (it was labelled application/json before 4.1.1)
+        result?.Content?.Headers?.ContentType?.MediaType.Should().Be("text/plain");
         response.Should().Be("1232024-01-01 00:00:00tsome text4562024-12-31 00:00:00fanother text");
     }
 

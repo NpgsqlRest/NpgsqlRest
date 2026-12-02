@@ -1910,7 +1910,7 @@ public partial class NpgsqlRestEndpoint(
                 return;
             }
 
-            SetScalarContentType(s.context, descriptor);
+            SetScalarContentType(s.context, descriptor, s.endpoint.Raw);
             if (utf8 is null)
             {
                 // SQL NULL
@@ -2067,7 +2067,7 @@ public partial class NpgsqlRestEndpoint(
             }
         }
 
-        SetScalarContentType(context, descriptor);
+        SetScalarContentType(context, descriptor, endpoint.Raw);
 
         // if raw
         if (endpoint.Raw)
@@ -2293,6 +2293,11 @@ public partial class NpgsqlRestEndpoint(
                 if (binary is true)
                 {
                     context.Response.ContentType = Application.Octet;
+                }
+                else if (endpoint.Raw)
+                {
+                    // the raw annotation: values as text, not JSON (it used to be labelled application/json)
+                    context.Response.ContentType = Text.Plain;
                 }
                 else
                 {
@@ -3914,7 +3919,7 @@ public partial class NpgsqlRestEndpoint(
         }
     }
 
-    private static void SetScalarContentType(HttpContext context, TypeDescriptor descriptor)
+    private static void SetScalarContentType(HttpContext context, TypeDescriptor descriptor, bool raw)
     {
         if (context.Response.ContentType is null)
         {
@@ -3922,7 +3927,8 @@ public partial class NpgsqlRestEndpoint(
             {
                 context.Response.ContentType = Application.Octet;
             }
-            else if ((descriptor.Category & TypeCategory.Json) != 0 || descriptor.IsArray)
+            // An array is written as a JSON array, unless the endpoint is raw: then it is PostgreSQL's array text.
+            else if ((descriptor.Category & TypeCategory.Json) != 0 || (descriptor.IsArray && raw is false))
             {
                 context.Response.ContentType = Application.Json;
             }
