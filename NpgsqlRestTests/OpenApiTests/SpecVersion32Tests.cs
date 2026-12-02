@@ -152,21 +152,21 @@ namespace NpgsqlRestTests.OpenApiTests
         public void Query_operation_without_parameters()
         {
             Doc32["paths"]!["/api/openapi-q32-no-params"]!.ToJsonString().Should().Be(
-                """{"query":{"summary":"Function public.openapi_q32_no_params","tags":["public"],"operationId":"public_openapi_q32_no_params_query","responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"string"}}}}}}}""");
+                """{"query":{"summary":"Function public.openapi_q32_no_params","tags":["public"],"operationId":"public_openapi_q32_no_params_query","responses":{"200":{"description":"Successful response","content":{"text/plain":{"schema":{"type":"string"}}}}}}}""");
         }
 
         [Fact]
         public void Query_operation_with_a_path_parameter()
         {
             Doc32["paths"]!["/api/openapi-q32/{_category}/search"]!.ToJsonString().Should().Be(
-                """{"query":{"summary":"Function public.openapi_q32_in_path","tags":["public"],"operationId":"public_openapi_q32_in_path_query","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"term":{"type":"string"}},"required":["term"]}}}},"parameters":[{"name":"category","in":"path","required":true,"schema":{"type":"integer","format":"int32"}}],"responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"string"}}}}}}}""");
+                """{"query":{"summary":"Function public.openapi_q32_in_path","tags":["public"],"operationId":"public_openapi_q32_in_path_query","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"term":{"type":"string"}},"required":["term"]}}}},"parameters":[{"name":"category","in":"path","required":true,"schema":{"type":"integer","format":"int32"}}],"responses":{"200":{"description":"Successful response","content":{"text/plain":{"schema":{"type":"string"}}}}}}}""");
         }
 
         [Fact]
         public void Query_operation_with_parameters_in_the_query_string()
         {
             Doc32["paths"]!["/api/openapi-q32-query-string"]!.ToJsonString().Should().Be(
-                """{"query":{"summary":"Function public.openapi_q32_query_string","tags":["public"],"operationId":"public_openapi_q32_query_string_query","parameters":[{"name":"term","in":"query","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"string"}}}}}}}""");
+                """{"query":{"summary":"Function public.openapi_q32_query_string","tags":["public"],"operationId":"public_openapi_q32_query_string_query","parameters":[{"name":"term","in":"query","required":true,"schema":{"type":"string"}}],"responses":{"200":{"description":"Successful response","content":{"text/plain":{"schema":{"type":"string"}}}}}}}""");
         }
 
         [Fact]

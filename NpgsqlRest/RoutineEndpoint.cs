@@ -508,6 +508,49 @@ public class RoutineEndpoint(
         && (parameter.TypeDescriptor.HasDefault || parameter.TypeDescriptor.CustomType is not null);
 
     /// <summary>
+    /// What kind of response this endpoint gives. The code and documentation generators (TypeScript and Dart
+    /// clients, OpenAPI, MCP) decide with this method what they say about the response, so that all of them say what
+    /// the request handling does: the conditions are the ones of NpgsqlRestEndpoint, in the same order. Login and
+    /// logout endpoints are not covered here: their response is decided by the authentication scheme.
+    /// </summary>
+    /// <param name="options">The options the endpoint was built with (for the registered table formats).</param>
+    public EndpointResponseKind GetResponseKind(NpgsqlRestOptions? options = null)
+    {
+        if (InvalidateCache)
+        {
+            return EndpointResponseKind.CacheInvalidation;
+        }
+        // proxy_out always, and proxy when the routine returns nothing: the upstream response is passed on.
+        if (IsProxyOut || (IsProxy && Routine.IsVoid))
+        {
+            return EndpointResponseKind.Upstream;
+        }
+        if (Routine.IsMultiCommand && Routine.MultiCommandInfo is not null)
+        {
+            return Void ? EndpointResponseKind.NoContent : EndpointResponseKind.Routine;
+        }
+        if (Routine.IsVoid || Void)
+        {
+            return EndpointResponseKind.NoContent;
+        }
+        var binary = Routine.ColumnsTypeDescriptor is { Length: 1 } && Routine.ColumnsTypeDescriptor[0].IsBinary;
+        var oneValue = Routine.ReturnsSet is false && Routine.ColumnCount == 1 && Routine.ReturnsRecordType is false;
+        if (oneValue is false
+            && options?.TableFormatHandlers is not null
+            && CustomParameters is not null
+            && CustomParameters.TryGetValue("table_format", out var format)
+            && (options.TableFormatHandlers.ContainsKey(format) || format.Contains('{')))
+        {
+            return EndpointResponseKind.TableFormat;
+        }
+        if (binary)
+        {
+            return EndpointResponseKind.Binary;
+        }
+        return Raw ? EndpointResponseKind.RawText : EndpointResponseKind.Routine;
+    }
+
+    /// <summary>
     /// True when this parameter is the one designated by <c>@body_parameter_name</c> — it carries the
     /// raw request body rather than a query/JSON field. The configured name is matched
     /// case-insensitively against the parameter's converted (API) name, its actual (database) name, or
@@ -525,4 +568,23 @@ public class RoutineEndpoint(
             || string.Equals(BodyParameterName, parameter.ActualName, StringComparison.OrdinalIgnoreCase)
             || (parameter.ExpandedName is not null && string.Equals(BodyParameterName, parameter.ExpandedName, StringComparison.OrdinalIgnoreCase));
     }
+}
+
+/// <summary>What kind of response an endpoint gives (see <see cref="RoutineEndpoint.GetResponseKind"/>).</summary>
+public enum EndpointResponseKind
+{
+    /// <summary>What the routine returns, as JSON (or as text, for a single value that is not json or an array).</summary>
+    Routine,
+    /// <summary>204 No Content: the routine returns nothing, or the endpoint has the void annotation.</summary>
+    NoContent,
+    /// <summary>What the routine returns, as text that is not JSON: the raw annotation.</summary>
+    RawText,
+    /// <summary>The bytes of a single bytea value.</summary>
+    Binary,
+    /// <summary>The rows in a table format (an HTML table, an Excel file...): the table_format annotation.</summary>
+    TableFormat,
+    /// <summary>The response of the upstream service, as it is: proxy_out, or proxy with a routine that returns nothing.</summary>
+    Upstream,
+    /// <summary>{"invalidated": true|false}: the cache invalidation endpoint of a cached endpoint. The routine is not run.</summary>
+    CacheInvalidation
 }

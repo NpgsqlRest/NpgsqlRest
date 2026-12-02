@@ -55,6 +55,7 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
     }
 
     private IApplicationBuilder _builder = default!;
+    private NpgsqlRestOptions? _options;
     private JsonObject _document = default!;
     private JsonObject _paths = default!;
     // For tools (EndpointReport): the operation id written for each endpoint.
@@ -69,6 +70,7 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
     public void Setup(IApplicationBuilder builder, NpgsqlRestOptions options)
     {
         _builder = builder;
+        _options = options;
 
         // Initialize OpenAPI document structure
         var info = new JsonObject
@@ -448,43 +450,9 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
             }
         }
 
-        // Add responses
-        var responses = new JsonObject
-        {
-            ["200"] = new JsonObject
-            {
-                ["description"] = "Successful response"
-            }
-        };
-
-        // Add response content if not void
-        if (!endpoint.Routine.IsVoid)
-        {
-            var responseContent = new JsonObject();
-            var contentType = endpoint.ResponseContentType ?? "application/json";
-
-            if (contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
-            {
-                var responseSchema = GetResponseSchema(endpoint.Routine);
-                responseContent[contentType] = new JsonObject
-                {
-                    ["schema"] = responseSchema
-                };
-            }
-            else
-            {
-                // For non-JSON responses
-                responseContent[contentType] = new JsonObject
-                {
-                    ["schema"] = new JsonObject
-                    {
-                        ["type"] = "string"
-                    }
-                };
-            }
-
-            (responses["200"] as JsonObject)!["content"] = responseContent;
-        }
+        // The response: what the endpoint answers with (see OpenApiResponse)
+        var (status, response) = OpenApiResponse.Describe(endpoint, _options);
+        var responses = new JsonObject { [status] = response };
 
         operation["responses"] = responses;
 
@@ -657,59 +625,6 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
             var host = GetHost();
             Logger?.LogDebug("Exposed OpenAPI document on URL: {host}{path}", host, path);
         }
-    }
-
-    private JsonObject GetResponseSchema(Routine routine)
-    {
-        if (routine.ReturnsSet)
-        {
-            // Returns array of objects
-            var itemSchema = new JsonObject
-            {
-                ["type"] = "object",
-                ["properties"] = new JsonObject()
-            };
-
-            var properties = itemSchema["properties"] as JsonObject;
-            for (int i = 0; i < routine.ColumnCount; i++)
-            {
-                properties![routine.ColumnNames[i]] = SchemaMapper.GetSchemaForType(routine.ColumnsTypeDescriptor[i]);
-            }
-
-            return new JsonObject
-            {
-                ["type"] = "array",
-                ["items"] = itemSchema
-            };
-        }
-        else if (routine.ColumnCount > 1 || routine.ReturnsRecordType)
-        {
-            // Returns single object
-            var schema = new JsonObject
-            {
-                ["type"] = "object",
-                ["properties"] = new JsonObject()
-            };
-
-            var properties = schema["properties"] as JsonObject;
-            for (int i = 0; i < routine.ColumnCount; i++)
-            {
-                properties![routine.ColumnNames[i]] = SchemaMapper.GetSchemaForType(routine.ColumnsTypeDescriptor[i]);
-            }
-
-            return schema;
-        }
-        else if (routine.ColumnCount == 1)
-        {
-            // Returns single value
-            return SchemaMapper.GetSchemaForType(routine.ColumnsTypeDescriptor[0]);
-        }
-
-        // Default
-        return new JsonObject
-        {
-            ["type"] = "object"
-        };
     }
 
     private string GetHost()

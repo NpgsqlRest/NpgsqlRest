@@ -476,65 +476,105 @@ public partial class Mcp
     private static JsonObject? BuildStructuredContent(RoutineEndpoint endpoint, string? body)
     {
         var routine = endpoint.Routine;
-        if (routine.IsVoid || string.IsNullOrWhiteSpace(body))
+        if (string.IsNullOrWhiteSpace(body))
         {
             return null;
         }
 
-        // A set returns a JSON array → wrap as { "items": [...] }. (`single` collapses a set to one row.)
-        if (routine.ReturnsSet && !endpoint.ReturnSingleRecord)
+        switch (ShapeOf(endpoint))
         {
-            return TryParseJson(body) switch
-            {
-                JsonArray array => new JsonObject { ["items"] = array },
+            case OutputShape.Items:
+                // A set returns a JSON array → wrap as { "items": [...] }.
+                return TryParseJson(body) is JsonArray array ? new JsonObject { ["items"] = array } : null;
+            case OutputShape.Results:
                 // A multi-command SQL file returns an object keyed per result set ({ "result1": [...], … }) —
                 // already a valid structuredContent object.
-                JsonObject obj => obj,
-                _ => null,
-            };
+                return TryParseJson(body) as JsonObject;
+            case OutputShape.Value:
+                // One value. A routine returning a single value answers with it as text; one row of a set of
+                // values (`single`) answers with it as JSON.
+                if (routine.ReturnsSet || routine.ReturnsRecordType)
+                {
+                    return new JsonObject { ["value"] = TryParseJson(body) ?? JsonValue.Create(body) };
+                }
+                var type = routine.ColumnsTypeDescriptor.Length > 0 ? routine.ColumnsTypeDescriptor[0] : null;
+                return new JsonObject { ["value"] = ScalarValue(body, type) };
+            case OutputShape.Record:
+                return TryParseJson(body) as JsonObject;
+            default:
+                return null;
         }
+    }
 
-        // A single scalar value → { "value": ... }; a single record/composite → the object itself.
-        if (routine.ColumnCount == 1 && !routine.ReturnsRecordType)
+    /// <summary>The shape of a tool's structuredContent: decided once, for the result and for its schema.</summary>
+    private enum OutputShape
+    {
+        /// <summary>Nothing to structure: no body, text that is not JSON, bytes, another service's response.</summary>
+        None,
+        /// <summary>{ "items": [ … ] }: a set of rows or values.</summary>
+        Items,
+        /// <summary>{ "value": … }: one value.</summary>
+        Value,
+        /// <summary>The object itself: one row.</summary>
+        Record,
+        /// <summary>The object itself: a property for each statement of a multi-command SQL file.</summary>
+        Results
+    }
+
+    /// <summary>
+    /// The same decisions as the request handling makes (see RoutineEndpoint.GetResponseKind): the `void`
+    /// annotation means no body whatever the routine returns, `single` means one row and not an array, and a set
+    /// with one named column is a set of objects - only a set of unnamed values is a set of values.
+    /// </summary>
+    private static OutputShape ShapeOf(RoutineEndpoint endpoint)
+    {
+        var routine = endpoint.Routine;
+        if (endpoint.GetResponseKind() != EndpointResponseKind.Routine
+            || endpoint.CustomParameters?.ContainsKey("table_format") is true)
         {
-            var type = routine.ColumnsTypeDescriptor.Length > 0 ? routine.ColumnsTypeDescriptor[0] : null;
-            return new JsonObject { ["value"] = ScalarValue(body, type) };
+            return OutputShape.None;
         }
-
-        return TryParseJson(body) as JsonObject;
+        if (routine.IsMultiCommand)
+        {
+            return OutputShape.Results;
+        }
+        if (routine.ReturnsSet && !endpoint.ReturnSingleRecord)
+        {
+            return OutputShape.Items;
+        }
+        if (routine.ReturnsUnnamedSet || (routine.ReturnsSet is false && routine.ColumnCount == 1 && !routine.ReturnsRecordType))
+        {
+            return OutputShape.Value;
+        }
+        return OutputShape.Record;
     }
 
     /// <summary>
     /// Builds the tool's <c>outputSchema</c> (declared in tools/list) describing the structuredContent it
-    /// returns. Mirrors <see cref="BuildStructuredContent"/>'s shape decisions exactly so results always
-    /// conform (MCP 2025-11-25: when an outputSchema is provided, results MUST conform). Returns null for
-    /// void/raw routines (which emit no structuredContent). Leaf value schemas allow null (PG columns are
-    /// nullable); array/json/composite columns use a permissive schema so conformance is guaranteed.
+    /// returns. Uses the same shape decision as <see cref="BuildStructuredContent"/> (<see cref="ShapeOf"/>) so
+    /// results always conform (MCP 2025-11-25: when an outputSchema is provided, results MUST conform). Returns
+    /// null for routines that emit no structuredContent (void, raw...) and for a multi-command SQL file (its
+    /// per-result-set object shape, e.g. { "result1": […], "result2": […] }, is not derived from the single-set
+    /// column metadata). Leaf value schemas allow null (PG columns are nullable); array/json/composite columns
+    /// use a permissive schema so conformance is guaranteed.
     /// </summary>
     private static JsonObject? BuildOutputSchema(RoutineEndpoint endpoint)
     {
         var routine = endpoint.Routine;
-        // No schema for void/raw, or for a multi-command SQL file (its per-result-set object shape, e.g.
-        // { "result1": […], "result2": […] }, can't be derived from the single-set column metadata).
-        if (routine.IsVoid || endpoint.Raw || routine.IsMultiCommand)
+        switch (ShapeOf(endpoint))
         {
-            return null;
+            case OutputShape.Items:
+                var element = routine.ReturnsUnnamedSet
+                    ? NullableValueSchema(ColumnType(routine, 0))   // set of values
+                    : RecordSchema(routine);                          // set of rows
+                return ObjectSchema("items", new JsonObject { ["type"] = "array", ["items"] = element });
+            case OutputShape.Value:
+                return ObjectSchema("value", NullableValueSchema(ColumnType(routine, 0)));
+            case OutputShape.Record:
+                return RecordSchema(routine);
+            default:
+                return null;
         }
-
-        if (routine.ReturnsSet && !endpoint.ReturnSingleRecord)
-        {
-            var element = routine.ColumnCount == 1 && !routine.ReturnsRecordType
-                ? NullableValueSchema(ColumnType(routine, 0))   // set of scalar values
-                : RecordSchema(routine);                          // set of rows
-            return ObjectSchema("items", new JsonObject { ["type"] = "array", ["items"] = element });
-        }
-
-        if (routine.ColumnCount == 1 && !routine.ReturnsRecordType)
-        {
-            return ObjectSchema("value", NullableValueSchema(ColumnType(routine, 0)));
-        }
-
-        return RecordSchema(routine);
     }
 
     private static JsonObject ObjectSchema(string property, JsonNode propertySchema) => new()
@@ -562,7 +602,8 @@ public partial class Mcp
     /// </summary>
     private static JsonNode NullableValueSchema(TypeDescriptor? type)
     {
-        if (type is null || type.IsArray || type.IsJson || type.IsCompositeType)
+        // (a record with no declared columns is written as an array of its values)
+        if (type is null || type.IsArray || type.IsJson || type.IsCompositeType || type.Type == "record")
         {
             return new JsonObject();
         }

@@ -32,6 +32,7 @@ public class SqlFileSourceTestFixture : IDisposable
     public WebApplication App => _app;
     public string SqlDir => _sqlDir;
     public string TsClientDir => _tsClientDir;
+    public string OpenApiFile => Path.Combine(_tsClientDir, "openapi.json");
 
     /// <summary>
     /// Create a fresh HttpClient with its own cookie container (for auth test isolation).
@@ -146,6 +147,13 @@ public class SqlFileSourceTestFixture : IDisposable
                     FilePath = Path.Combine(_tsClientDir, "{0}.ts"),
                     BySchema = true,
                     IncludeStatusCode = false,
+                }),
+                // The OpenAPI document of the SQL file endpoints (OpenApiSqlFileResponseTests)
+                new NpgsqlRest.OpenAPI.OpenApi(new NpgsqlRest.OpenAPI.OpenApiOptions
+                {
+                    FileName = OpenApiFile,
+                    FileOverwrite = true,
+                    AddCurrentServer = false
                 })
             ],
         });

@@ -396,7 +396,9 @@ public partial class DartClient(DartClientOptions options) : IEndpointCreateHand
 
             var routineType = routine.Type;
             var paramCount = routine.ParamCount;
-            var isVoid = routine.IsVoid;
+            // endpoint.Void: the void annotation. The endpoint answers 204 with no body whatever the routine
+            // returns, so the client function must not read a body from it.
+            var isVoid = routine.IsVoid || endpoint.Void;
             var returnsSet = routine.ReturnsSet;
             var columnCount = routine.ColumnCount;
             var returnsRecordType = routine.ReturnsRecordType;
@@ -511,14 +513,31 @@ public partial class DartClient(DartClientOptions options) : IEndpointCreateHand
             // to upstream). Void proxy pass-through likewise. There is no typed Dart shape for those,
             // so the generated function returns http.Response directly. Transform proxies (non-void
             // @proxy routines) return processed data and fall through to normal handling.
-            if ((endpoint.IsProxyOut || (endpoint.IsProxy && routine.IsVoid)) && !urlOnly)
+            // What the endpoint answers with is decided in one place for all generators (GetResponseKind). The same
+            // goes for rows in a table format (an HTML table, an Excel file) and for bytes (bytea).
+            var responseKind = endpoint.Login || endpoint.Logout
+                ? EndpointResponseKind.Routine
+                : endpoint.GetResponseKind(_npgsqlRestoptions);
+            if (responseKind is EndpointResponseKind.Upstream or EndpointResponseKind.TableFormat or EndpointResponseKind.Binary && !urlOnly)
             {
                 responseIsRaw = true;
                 includeStatusCode = false;
                 responseName = "http.Response";
                 payloadLines = ["response"];
             }
-            else if (routine.IsMultiCommand && routine.MultiCommandInfo is not null && !urlOnly)
+            else if (responseKind == EndpointResponseKind.CacheInvalidation && !urlOnly)
+            {
+                // the cache invalidation endpoint of a cached endpoint: {"invalidated": true|false}; the routine is not run
+                responseName = "Map<String, dynamic>";
+                payloadLines = [$"{JsonDecodeExpr} as Map<String, dynamic>"];
+            }
+            else if (responseKind == EndpointResponseKind.RawText && !urlOnly)
+            {
+                // the raw annotation: the values as text, not JSON
+                responseName = "String";
+                payloadLines = ["utf8.decode(response.bodyBytes)"];
+            }
+            else if (routine.IsMultiCommand && routine.MultiCommandInfo is not null && !urlOnly && !endpoint.Void)
             {
                 // Multi-command SQL file: generate response class with one field per command result
                 List<DartField> mcFields = [];

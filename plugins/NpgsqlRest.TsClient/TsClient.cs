@@ -627,12 +627,30 @@ public partial class TsClient(TsClientOptions options) : IEndpointCreateHandler
             // proxy_out: always returns raw upstream response (function runs first, then proxies to upstream).
             // proxy pass-through: when the routine is void, returns raw upstream response.
             // Transform proxies (non-void @proxy routines) return processed data — fall through to normal handling.
+            // What the endpoint answers with is decided in one place for all generators (GetResponseKind). A response
+            // that is not JSON or text of the routine's value is returned as it is: the response of an upstream
+            // service, rows in a table format (an HTML table, an Excel file) and bytes (bytea).
+            var responseKind = endpoint.Login || endpoint.Logout
+                ? EndpointResponseKind.Routine
+                : endpoint.GetResponseKind(_npgsqlRestoptions);
             var rawResponse = false;
-            if ((endpoint.IsProxyOut || (endpoint.IsProxy && routine.IsVoid)) && !urlOnly)
+            if (responseKind is EndpointResponseKind.Upstream or EndpointResponseKind.TableFormat or EndpointResponseKind.Binary && !urlOnly)
             {
                 responseName = "Response";
                 returnExp = "return response;";
                 rawResponse = true;
+            }
+            else if (responseKind == EndpointResponseKind.CacheInvalidation && !urlOnly)
+            {
+                // the cache invalidation endpoint of a cached endpoint: the routine is not run
+                responseName = "{ invalidated: boolean }";
+                returnExp = GetReturnExp(options.SkipTypes ? "await response.json()" : $"await response.json() as {responseName}");
+            }
+            else if (responseKind == EndpointResponseKind.RawText && !urlOnly)
+            {
+                // the raw annotation: the values as text, not JSON
+                responseName = "string";
+                returnExp = GetReturnExp("await response.text()");
             }
             else if (routine.IsMultiCommand && routine.MultiCommandInfo is not null && !urlOnly && !endpoint.Void)
             {

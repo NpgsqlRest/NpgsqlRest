@@ -505,7 +505,11 @@ public static class NpgsqlRestBuilder
                         authorizeRoles: endpoint.AuthorizeRoles,
                         cached: true,
                         cachedParams: endpoint.CachedParams?.ToArray(),
-                        connectionName: endpoint.ConnectionName
+                        connectionName: endpoint.ConnectionName,
+                        // the endpoint's custom parameters, so that the settings of the code generators (the
+                        // module of a generated client function, whether one is generated at all) apply to
+                        // this endpoint as they do to the endpoint it belongs to
+                        customParameters: endpoint.CustomParameters
                     )
                     {
                         InvalidateCache = true,
