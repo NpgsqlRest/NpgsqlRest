@@ -124,6 +124,11 @@ HTTP GET
 cached
 openapi tags Things';
 
+create function oas_shape_upload(_meta json = null) returns json language sql as $$ select _meta $$;
+comment on function oas_shape_upload(json) is '
+upload for file_system
+param _meta is upload metadata';
+
 create function oas_shape_raw_array() returns int[] language sql as $$ select array[1,2] $$;
 comment on function oas_shape_raw_array() is '
 HTTP GET
@@ -367,6 +372,15 @@ namespace NpgsqlRestTests.OpenApiTests
         {
             Document.Value["paths"]!["/api/oas-shape-tagged"]!["get"]!["tags"]!.ToJsonString().Should().Be("""["Things"]""");
             Document.Value["paths"]!["/api/oas-shape-tagged/invalidate"]!["get"]!["tags"]!.ToJsonString().Should().Be("""["Things"]""");
+        }
+
+        [Fact]
+        public void Upload_endpoint_takes_its_files_as_multipart_form_data()
+        {
+            Document.Value["paths"]!["/api/oas-shape-upload"]!["post"]!["requestBody"]!.ToJsonString().Should().Be(
+                """{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string","format":"binary"}}}}}}}""");
+            // it answers with what its routine returns: here a json value
+            Documented("/api/oas-shape-upload", "post").Should().Be(Ok("application/json", "{}"));
         }
 
         [Fact]

@@ -31,6 +31,12 @@ create function dartclient_test.shape_cached() returns table (a int, b text) lan
 comment on function dartclient_test.shape_cached() is '
 dartclient_module=dart_shape
 cached';
+
+create function dartclient_test.shape_upload(_meta json = null) returns table (a int, b text) language sql as $$ select 1, 'x' $$;
+comment on function dartclient_test.shape_upload(json) is '
+dartclient_module=dart_shape
+upload for file_system
+param _meta is upload metadata';
 """);
         }
     }
@@ -70,6 +76,50 @@ Future<http.Response> _send(
   return http.Response.fromStream(await _client.send(request));
 }
 
+Future<http.Response> _sendMultipart(
+  http.MultipartRequest multipart, {
+  void Function(int loaded, int total)? progress,
+}) async {
+  if (progress == null) {
+    return http.Response.fromStream(await _client.send(multipart));
+  }
+  final total = multipart.contentLength;
+  final bytes = multipart.finalize();
+  final request = http.StreamedRequest(multipart.method, multipart.url);
+  request.headers.addAll(multipart.headers);
+  request.contentLength = total;
+  var loaded = 0;
+  bytes.listen(
+    (chunk) {
+      loaded += chunk.length;
+      progress(loaded, total);
+      request.sink.add(chunk);
+    },
+    onDone: request.sink.close,
+    onError: request.sink.addError,
+  );
+  return http.Response.fromStream(await _client.send(request));
+}
+
+String _query(Map<String, Object?> query) {
+  final parts = <String>[];
+  query.forEach((key, value) {
+    if (value is List) {
+      for (final v in value) {
+        parts.add(v == null ? '$key=' : '$key=${Uri.encodeQueryComponent(_str(v))}');
+      }
+    } else if (value == null) {
+      parts.add('$key=');
+    } else {
+      parts.add('$key=${Uri.encodeQueryComponent(_str(value))}');
+    }
+  });
+  return '?${parts.join('&')}';
+}
+
+String _str(Object value) =>
+    value is DateTime ? value.toIso8601String() : value.toString();
+
 class DartclientTestShapeCachedResponse {
   final int? a;
   final String? b;
@@ -90,6 +140,26 @@ class DartclientTestShapeCachedResponse {
     return {
       'a': a,
       'b': b,
+    };
+  }
+}
+
+class DartclientTestShapeUploadRequest {
+  final dynamic meta;
+
+  const DartclientTestShapeUploadRequest({
+    this.meta,
+  });
+
+  factory DartclientTestShapeUploadRequest.fromJson(Map<String, dynamic> json) {
+    return DartclientTestShapeUploadRequest(
+      meta: json['meta'],
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      if (meta != null) 'meta': meta,
     };
   }
 }
@@ -187,6 +257,41 @@ Future<String> dartclientTestShapeRaw() async {
   final uri = Uri.parse('$baseUrl/api/dartclient-test/shape-raw');
   final response = await _send('POST', uri);
   return utf8.decode(response.bodyBytes);
+}
+
+/// function dartclient_test.shape_upload(
+///     _meta json DEFAULT NULL::json
+/// )
+/// returns table(
+///     a integer,
+///     b text
+/// )
+///
+/// comment on function dartclient_test.shape_upload is 'dartclient_module=dart_shape
+/// upload for file_system
+/// param _meta is upload metadata';
+///
+/// [files] Multipart files to upload, sent as form field "file".
+/// [request] Carries the endpoint parameters.
+/// [progress] Optional callback reporting upload progress in bytes.
+/// Returns `dynamic`.
+///
+/// See FUNCTION dartclient_test.shape_upload
+Future<dynamic> dartclientTestShapeUpload(
+  List<http.MultipartFile> files,
+  DartclientTestShapeUploadRequest request, {
+  void Function(int loaded, int total)? progress,
+}) async {
+  final uri = Uri.parse('$baseUrl/api/dartclient-test/shape-upload' + _query({
+    if (request.meta != null) 'meta': request.meta,
+  }));
+  final multipart = http.MultipartRequest('POST', uri);
+  multipart.files.addAll(files);
+  final response = await _sendMultipart(multipart, progress: progress);
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw http.ClientException(utf8.decode(response.bodyBytes), uri);
+  }
+  return jsonDecode(utf8.decode(response.bodyBytes));
 }
 
 /// function dartclient_test.shape_void()

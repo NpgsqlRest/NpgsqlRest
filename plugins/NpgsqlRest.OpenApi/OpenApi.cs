@@ -450,6 +450,34 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
             }
         }
 
+        // An upload endpoint takes its files as multipart/form-data (its parameters are in the query string). The
+        // name of the form field does not matter; the generated clients use "file".
+        if (endpoint.Upload && operation["requestBody"] is null)
+        {
+            operation["requestBody"] = new JsonObject
+            {
+                ["required"] = true,
+                ["content"] = new JsonObject
+                {
+                    ["multipart/form-data"] = new JsonObject
+                    {
+                        ["schema"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["file"] = new JsonObject
+                                {
+                                    ["type"] = "array",
+                                    ["items"] = new JsonObject { ["type"] = "string", ["format"] = "binary" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
         // The response: what the endpoint answers with (see OpenApiResponse)
         var (status, response) = OpenApiResponse.Describe(endpoint, _options);
         var responses = new JsonObject { [status] = response };

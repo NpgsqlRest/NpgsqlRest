@@ -706,7 +706,17 @@ public partial class TsClient(TsClientOptions options) : IEndpointCreateHandler
             }
             else if (!isVoid && !urlOnly)
             {
-                if (endpoint.Upload)
+                // An upload endpoint answers with what its routine returns. Routines that return a single json value
+                // return the upload metadata (the usual way to write them): a list of file descriptions. Any other
+                // routine returns something else, and the response is not described as file descriptions.
+                var returnsUploadMetadata = returnsSet == false && columnCount == 1 && !returnsRecordType
+                    && columnsTypeDescriptor.Length > 0 && columnsTypeDescriptor[0].IsJson;
+                if (endpoint.Upload && !returnsUploadMetadata)
+                {
+                    responseName = "any";
+                    returnExp = GetReturnExp("await response.json()");
+                }
+                else if (endpoint.Upload)
                 {
                     responseName = $"I{pascal}Response";
                     StringBuilder resp = new();

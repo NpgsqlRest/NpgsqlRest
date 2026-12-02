@@ -31,6 +31,12 @@ create function tsclient_test.shape_cached() returns table (a int, b text) langu
 comment on function tsclient_test.shape_cached() is '
 tsclient_module=shape
 cached';
+
+create function tsclient_test.shape_upload(_meta json = null) returns table (a int, b text) language sql as $$ select 1, 'x' $$;
+comment on function tsclient_test.shape_upload(json) is '
+tsclient_module=shape
+upload for file_system
+param _meta is upload metadata';
 """);
         }
     }
@@ -45,10 +51,23 @@ namespace NpgsqlRestTests.TsClientTests
     {
         private const string Expected = """
 const baseUrl = "";
+const parseQuery = (query: Record<any, any>) => "?" + Object.keys(query ? query : {})
+    .map(key => {
+        const value = (query[key] != null ? query[key] : "") as string;
+        if (Array.isArray(value)) {
+            return value.map((s: string) => s ? `${key}=${encodeURIComponent(s)}` : `${key}=`).join("&");
+        }
+        return `${key}=${encodeURIComponent(value)}`;
+    })
+    .join("&");
 
 interface ITsclientTestShapeCachedResponse {
     a: number | null;
     b: string | null;
+}
+
+interface ITsclientTestShapeUploadRequest {
+    meta?: any | null;
 }
 
 
@@ -160,6 +179,72 @@ export async function tsclientTestShapeRaw() : Promise<string> {
         method: "POST",
     });
     return await response.text();
+}
+
+/**
+* function tsclient_test.shape_upload(
+*     _meta json DEFAULT NULL::json
+* )
+* returns table(
+*     a integer,
+*     b text
+* )
+* 
+* @remarks
+* comment on function tsclient_test.shape_upload is 'tsclient_module=shape
+* upload for file_system
+* param _meta is upload metadata';
+* 
+* @param request - Object containing request parameters.
+* @returns {any}
+* 
+* @see FUNCTION tsclient_test.shape_upload
+*/
+export async function tsclientTestShapeUpload(
+    files: FileList | null,
+    request: ITsclientTestShapeUploadRequest,
+    progress?: (loaded: number, total: number) => void,
+): Promise<any> {
+    return new Promise((resolve, reject) => {
+        if (!files || files.length === 0) {
+            reject(new Error("No files to upload"));
+            return;
+        }
+        var xhr = new XMLHttpRequest();
+        if (progress) {
+            xhr.upload.addEventListener(
+                "progress",
+                (event) => {
+                    if (event.lengthComputable && progress) {
+                        progress(event.loaded, event.total);
+                    }
+                },
+                false
+            );
+        }
+        xhr.onload = function () {
+            if (this.status >= 200 && this.status < 300) {
+                resolve(JSON.parse(this.responseText) as any);
+            } else {
+                throw new Error(this.responseText);
+            }
+        };
+        xhr.onerror = function () {
+            reject({
+                xhr: this, 
+                status: this.status,
+                statusText: this.statusText || 'Network error occurred',
+                response: this.response
+            });
+        };
+        xhr.open("POST", baseUrl + "/api/tsclient-test/shape-upload" + parseQuery(request));
+        const formData = new FormData();
+        for(let i = 0; i < files.length; i++) {
+            const file = files[i];
+            formData.append("file", file, file.name);
+        }
+        xhr.send(formData);
+    });
 }
 
 /**

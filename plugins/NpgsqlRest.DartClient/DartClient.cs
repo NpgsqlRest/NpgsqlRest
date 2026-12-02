@@ -611,7 +611,17 @@ public partial class DartClient(DartClientOptions options) : IEndpointCreateHand
             }
             else if (!isVoid && !urlOnly)
             {
-                if (endpoint.Upload)
+                // An upload endpoint answers with what its routine returns. Routines that return a single json value
+                // return the upload metadata (the usual way to write them): a list of file descriptions. Any other
+                // routine returns something else, and the response is not described as file descriptions.
+                var returnsUploadMetadata = returnsSet == false && columnCount == 1 && !returnsRecordType
+                    && columnsTypeDescriptor.Length > 0 && columnsTypeDescriptor[0].IsJson;
+                if (endpoint.Upload && !returnsUploadMetadata)
+                {
+                    responseName = "dynamic";
+                    payloadLines = [JsonDecodeExpr];
+                }
+                else if (endpoint.Upload)
                 {
                     var uploadName = EscapeDartClassName(string.Concat(options.ModelPrefix, pascal, "Response", options.ModelSuffix));
                     if (!usedModelNames.Contains(uploadName))
