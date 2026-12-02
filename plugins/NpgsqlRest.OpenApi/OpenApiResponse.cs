@@ -125,6 +125,23 @@ internal static class OpenApiResponse
             routine.ReturnsSet && endpoint.ReturnSingleRecord is false ? ArrayOf(rowSchema) : rowSchema);
     }
 
+    /// <summary>
+    /// True when the endpoint answers 204 instead of its usual response when there is no value: a single value that
+    /// is NULL, or `single` with no row, on an endpoint that answers NULL with 204 (TextResponseNullHandling.NoContent).
+    /// </summary>
+    public static bool NoContentWhenNull(RoutineEndpoint endpoint, NpgsqlRestOptions? options)
+    {
+        var routine = endpoint.Routine;
+        if (endpoint.TextResponseNullHandling != TextResponseNullHandling.NoContent
+            || endpoint.Login || endpoint.Logout || routine.IsMultiCommand
+            || endpoint.GetResponseKind(options) is not (EndpointResponseKind.Routine or EndpointResponseKind.RawText))
+        {
+            return false;
+        }
+        var oneValue = routine.ReturnsSet is false && routine.ColumnCount == 1 && routine.ReturnsRecordType is false;
+        return endpoint.ReturnSingleRecord || (oneValue && endpoint.Raw is false);
+    }
+
     private static (string, JsonObject) Ok(string contentType, JsonObject? schema) => Ok("Successful response", contentType, schema);
 
     private static (string, JsonObject) Ok(string description, string contentType, JsonObject? schema)

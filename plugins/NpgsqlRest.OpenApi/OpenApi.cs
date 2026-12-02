@@ -481,6 +481,10 @@ public class OpenApi(OpenApiOptions openApiOptions) : IEndpointCreateHandler
         // The response: what the endpoint answers with (see OpenApiResponse)
         var (status, response) = OpenApiResponse.Describe(endpoint, _options);
         var responses = new JsonObject { [status] = response };
+        if (status == "200" && OpenApiResponse.NoContentWhenNull(endpoint, _options))
+        {
+            responses["204"] = new JsonObject { ["description"] = "No content: there is no value (NULL, or no row)" };
+        }
 
         operation["responses"] = responses;
 

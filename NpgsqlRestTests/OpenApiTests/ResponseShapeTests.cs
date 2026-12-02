@@ -129,6 +129,17 @@ comment on function oas_shape_upload(json) is '
 upload for file_system
 param _meta is upload metadata';
 
+create function oas_shape_null_value() returns text language sql as $$ select null::text $$;
+comment on function oas_shape_null_value() is '
+HTTP GET
+response_null_handling no_content';
+
+create function oas_shape_no_row() returns table (id int, name text) language sql as $$ select 1, 'a' where false $$;
+comment on function oas_shape_no_row() is '
+HTTP GET
+@single
+response_null_handling no_content';
+
 create function oas_shape_raw_array() returns int[] language sql as $$ select array[1,2] $$;
 comment on function oas_shape_raw_array() is '
 HTTP GET
@@ -381,6 +392,22 @@ namespace NpgsqlRestTests.OpenApiTests
                 """{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","properties":{"file":{"type":"array","items":{"type":"string","format":"binary"}}}}}}}""");
             // it answers with what its routine returns: here a json value
             Documented("/api/oas-shape-upload", "post").Should().Be(Ok("application/json", "{}"));
+        }
+
+        [Fact]
+        public async Task Null_value_that_is_answered_with_204_has_both_responses()
+        {
+            (await Answered("/api/oas-shape-null-value")).Should().Be("204 text/plain ");
+            Documented("/api/oas-shape-null-value").Should().Be(
+                """{"200":{"description":"Successful response","content":{"text/plain":{"schema":{"type":"string"}}}},"204":{"description":"No content: there is no value (NULL, or no row)"}}""");
+        }
+
+        [Fact]
+        public async Task Single_without_a_row_that_is_answered_with_204_has_both_responses()
+        {
+            (await Answered("/api/oas-shape-no-row")).Should().Be("204 application/json ");
+            Documented("/api/oas-shape-no-row").Should().Be(
+                """{"200":{"description":"Successful response","content":{"application/json":{"schema":{"type":"object","properties":""" + ThingProperties.Replace("thingId", "id") + """}}}},"204":{"description":"No content: there is no value (NULL, or no row)"}}""");
         }
 
         [Fact]
