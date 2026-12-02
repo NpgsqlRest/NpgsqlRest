@@ -7,8 +7,8 @@ namespace NpgsqlRestTests
             script.Append("""
 create schema if not exists dartclient_test;
 
--- Dart distinguishes int (smallint/integer/bigint) from double (real/double precision/numeric/money),
--- unlike TypeScript where every numeric is just `number`.
+-- Dart distinguishes int (smallint/integer/bigint) from double (real/double precision/numeric),
+-- unlike TypeScript where every numeric is just `number`. money is a String: PostgreSQL writes it as text ("$1,234.50").
 create function dartclient_test.numeric_split(
     _small smallint,
     _regular int,
@@ -98,7 +98,7 @@ class DartclientTestNumericSplitRequest {
   final double? real;
   final double? double_;
   final double? numeric;
-  final double? money;
+  final String? money;
 
   const DartclientTestNumericSplitRequest({
     this.small,
@@ -118,7 +118,7 @@ class DartclientTestNumericSplitRequest {
       real: (json['real'] as num?)?.toDouble(),
       double_: (json['double'] as num?)?.toDouble(),
       numeric: (json['numeric'] as num?)?.toDouble(),
-      money: (json['money'] as num?)?.toDouble(),
+      money: json['money'] as String?,
     );
   }
 
@@ -142,7 +142,7 @@ class DartclientTestNumericSplitResponse {
   final double? realCol;
   final double? doubleCol;
   final double? numericCol;
-  final double? moneyCol;
+  final String? moneyCol;
 
   const DartclientTestNumericSplitResponse({
     this.smallCol,
@@ -162,7 +162,7 @@ class DartclientTestNumericSplitResponse {
       realCol: (json['realCol'] as num?)?.toDouble(),
       doubleCol: (json['doubleCol'] as num?)?.toDouble(),
       numericCol: (json['numericCol'] as num?)?.toDouble(),
-      moneyCol: (json['moneyCol'] as num?)?.toDouble(),
+      moneyCol: json['moneyCol'] as String?,
     );
   }
 

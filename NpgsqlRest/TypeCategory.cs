@@ -11,7 +11,7 @@ namespace NpgsqlRest;
 public enum TypeCategory : ushort
 {
     None = 0,
-    /// <summary>Smallint, Integer, Bigint, Numeric, Real, Double, Money</summary>
+    /// <summary>Smallint, Integer, Bigint, Numeric, Real, Double</summary>
     Numeric = 1 << 0,
     /// <summary>Boolean</summary>
     Boolean = 1 << 1,
@@ -54,7 +54,10 @@ public static class TypeCategoryLookup
         _lookup[(int)NpgsqlDbType.Numeric] = TypeCategory.Numeric;
         _lookup[(int)NpgsqlDbType.Real] = TypeCategory.Numeric;
         _lookup[(int)NpgsqlDbType.Double] = TypeCategory.Numeric;
-        _lookup[(int)NpgsqlDbType.Money] = TypeCategory.Numeric;
+        // Money is not a number in a response: PostgreSQL writes it as text in the format of lc_monetary ("$1,234.50",
+        // "1.234,50 €"), which is not a JSON number. It is written as a JSON string. (As a parameter it is still
+        // parsed as a decimal: see ParameterParsers.)
+        _lookup[(int)NpgsqlDbType.Money] = TypeCategory.NeedsEscape;
 
         // Boolean
         _lookup[(int)NpgsqlDbType.Boolean] = TypeCategory.Boolean;
