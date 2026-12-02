@@ -518,6 +518,8 @@ public static class NpgsqlRestBuilder
                         CacheProfile = endpoint.CacheProfile
                     };
 
+                    endpoint.CopyItemsTo(invalidateEndpoint);
+
                     var invalidateKey = string.Concat(method, invalidatePath);
                     var invalidateValue = new NpgsqlRestMetadataEntry(invalidateEndpoint, formatter, invalidateKey);
                     lookup[invalidateKey] = invalidateValue;

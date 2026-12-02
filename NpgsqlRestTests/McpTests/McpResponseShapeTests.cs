@@ -37,6 +37,13 @@ comment on function mcp.shape_void() is '
 HTTP GET
 @mcp Runs and returns nothing.
 void';
+
+-- a cached tool: its cache invalidation endpoint is not a second tool
+create function mcp.shape_cached() returns table(val text) language sql as 'select ''a''';
+comment on function mcp.shape_cached() is '
+HTTP GET
+@mcp A cached set of rows.
+cached';
 ");
     }
 }
@@ -96,5 +103,24 @@ public class McpResponseShapeTests(McpPluginTestFixture test)
             """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":""}],"isError":false}}""");
         (await ToolDefAsync("shape_void")).Should().Be(
             """{"name":"shape_void","description":"Runs and returns nothing.","inputSchema":{"type":"object","properties":{}},"annotations":{"readOnlyHint":true}}""");
+    }
+    [Fact]
+    public async Task Cache_invalidation_endpoint_of_a_tool_is_not_a_tool()
+    {
+        using var content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json");
+        using var response = await test.Client.PostAsync("/mcp", content);
+        var names = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["result"]!["tools"]!.AsArray()
+            .Select(t => t!["name"]!.GetValue<string>())
+            .Where(n => n.StartsWith("shape_cached"))
+            .ToArray();
+        names.Should().BeEquivalentTo(["shape_cached"]);
+
+        // the tool is the cached endpoint: it answers with the rows
+        (await CallAsync("shape_cached")).Should().Be(
+            """{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"items\":[{\"val\":\"a\"}]}"}],"isError":false,"structuredContent":{"items":[{"val":"a"}]}}}""");
+
+        // and the invalidation endpoint exists and works
+        using var invalidate = await test.Client.GetAsync("/api/mcp/shape-cached/invalidate");
+        (await invalidate.Content.ReadAsStringAsync()).Should().StartWith("{\"invalidated\":");
     }
 }

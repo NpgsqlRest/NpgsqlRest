@@ -118,6 +118,12 @@ public partial class Mcp(McpOptions options) : IEndpointCreateHandler
         {
             return;
         }
+        // The cache invalidation endpoint of a cached tool endpoint carries that endpoint's metadata, but it is not
+        // a tool: the tool is the endpoint itself.
+        if (endpoint.InvalidateCache)
+        {
+            return;
+        }
 
         var tool = BuildTool(endpoint, info);
         var name = tool["name"]!.GetValue<string>();

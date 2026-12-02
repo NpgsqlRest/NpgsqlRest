@@ -188,6 +188,23 @@ public class RoutineEndpoint(
     public IDictionary<string, object?> Items => _items ??= new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Gives another endpoint the plugin metadata of this one. Used for the cache invalidation endpoint, which belongs
+    /// to a cached endpoint: what the plugins were told about that endpoint (hide it from the OpenAPI document, its
+    /// tags) applies to its invalidation endpoint as well.
+    /// </summary>
+    internal void CopyItemsTo(RoutineEndpoint other)
+    {
+        if (_items is null)
+        {
+            return;
+        }
+        foreach (var item in _items)
+        {
+            other.Items[item.Key] = item.Value;
+        }
+    }
+
+    /// <summary>
     /// Non-allocating read of an <see cref="Items"/> entry. Returns false (without allocating the
     /// bag) when no items have been stored. Use this for reads on the hot/common path so endpoints
     /// with no plugin metadata cost nothing.

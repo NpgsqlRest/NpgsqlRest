@@ -112,6 +112,18 @@ comment on function oas_shape_login() is '
 HTTP POST
 login';
 
+create function oas_shape_hidden() returns table (id int, name text) language sql as $$ select 1, 'a' $$;
+comment on function oas_shape_hidden() is '
+HTTP GET
+cached
+openapi hide';
+
+create function oas_shape_tagged() returns table (id int, name text) language sql as $$ select 1, 'a' $$;
+comment on function oas_shape_tagged() is '
+HTTP GET
+cached
+openapi tags Things';
+
 create function oas_shape_raw_array() returns int[] language sql as $$ select array[1,2] $$;
 comment on function oas_shape_raw_array() is '
 HTTP GET
@@ -341,6 +353,20 @@ namespace NpgsqlRestTests.OpenApiTests
         {
             Documented("/api/oas-shape-login", "post").Should().Be(
                 """{"200":{"description":"Signed in. The body depends on the authentication scheme","content":{"*/*":{}}}}""");
+        }
+
+        [Fact]
+        public void Invalidation_endpoint_of_a_hidden_endpoint_is_hidden_too()
+        {
+            Document.Value["paths"]!["/api/oas-shape-hidden"].Should().BeNull();
+            Document.Value["paths"]!["/api/oas-shape-hidden/invalidate"].Should().BeNull();
+        }
+
+        [Fact]
+        public void Invalidation_endpoint_has_the_tags_of_its_endpoint()
+        {
+            Document.Value["paths"]!["/api/oas-shape-tagged"]!["get"]!["tags"]!.ToJsonString().Should().Be("""["Things"]""");
+            Document.Value["paths"]!["/api/oas-shape-tagged/invalidate"]!["get"]!["tags"]!.ToJsonString().Should().Be("""["Things"]""");
         }
 
         [Fact]

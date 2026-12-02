@@ -58,11 +58,17 @@ public class McpPluginTestFixture : IDisposable
             // requests an endpoint (e.g. `mcp`). OpenApi is loaded too so we can assert that a pure
             // modifier (`openapi hide`) on a non-HTTP routine does NOT spawn an endpoint.
             CommentsMode = CommentsMode.OnlyAnnotated,
+            // cached endpoints get a cache invalidation endpoint (which must not become a second tool)
+            CacheOptions = new() { InvalidateCacheSuffix = "invalidate" },
             EndpointCreateHandlers = [_mcp, new OpenApi(new OpenApiOptions())],
             EndpointsCreated = endpoints =>
             {
                 foreach (var endpoint in endpoints)
                 {
+                    if (endpoint.InvalidateCache)
+                    {
+                        continue;
+                    }
                     Endpoints[endpoint.Routine.Name] = endpoint;
                 }
             }
