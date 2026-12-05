@@ -255,6 +255,8 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
             context.Response.Headers[HeaderNames.LastModified] = lastModified.ToString("R");
             context.Response.Headers[HeaderNames.ETag] = etagString;
             context.Response.Headers[HeaderNames.AcceptRanges] = "bytes";
+            // the size of the file, for download progress and for HEAD requests
+            context.Response.ContentLength = length;
         }
         else
         {
