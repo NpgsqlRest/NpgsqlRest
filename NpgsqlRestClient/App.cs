@@ -146,7 +146,19 @@ public class App
             availableEnvVars,
             _builder.ClientLogger);
 
-        app.UseMiddleware<AppStaticFileMiddleware>();
+        var fallback = new StaticFileFallback(_config.GetConfigStr("FallbackFilePath", staticFilesCfg));
+        if (fallback.File is not null)
+        {
+            if (app.Environment.WebRootFileProvider.GetFileInfo(fallback.File).Exists)
+            {
+                _builder.ClientLogger?.LogDebug("Static files fallback file is {FallbackFile}: it is answered for GET requests that match no file and no endpoint.", fallback.File);
+            }
+            else
+            {
+                _builder.ClientLogger?.LogWarning("StaticFiles:FallbackFilePath {FallbackFile} does not exist in {WebRootPath}. Requests that match no file and no endpoint are answered with 404 until it does.", fallback.File, app.Environment.WebRootPath);
+            }
+        }
+        app.UseMiddleware<AppStaticFileMiddleware>(fallback);
         _builder.ClientLogger?.LogDebug("Serving static files from {WebRootPath}. Parsing following file path patterns: {filePaths}", app.Environment.WebRootPath, filePaths);
     }
 

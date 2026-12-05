@@ -63,4 +63,15 @@ public class StaticFilesPathNormalizationTests(StaticFilesTestFixture test)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should().Be("Contact: mailto:security@example.com\n");
     }
+
+    [Fact]
+    public async Task Without_a_fallback_file_an_unknown_address_is_404()
+    {
+        // StaticFiles:FallbackFilePath is off unless it is set (this fixture does not set it)
+        using var client = AnonymousNoRedirect();
+        using var response = await client.GetAsync(Url("/sites/42"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await response.Content.ReadAsStringAsync()).Should().Be("");
+    }
 }

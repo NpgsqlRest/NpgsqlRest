@@ -11,10 +11,41 @@ using NpgsqlRest.Auth;
 
 namespace NpgsqlRestClient;
 
-public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment hostingEnv)
+/// <summary>
+/// The file that is answered when a GET or HEAD request matches no file and nothing else in the application
+/// (StaticFiles:FallbackFilePath). It is what a single-page app with client-side routing needs: its own addresses
+/// (/sites/42) exist only in the browser, and a reload or a shared link asks the server for them.
+/// </summary>
+public sealed class StaticFileFallback(string? file)
+{
+    /// <summary>The path of the file in the web root, starting with "/". Null when there is no fallback.</summary>
+    public string? File { get; } = Normalize(file);
+
+    internal static string? Normalize(string? file)
+    {
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return null;
+        }
+        return string.Concat("/", file.Trim().Replace('\\', '/').TrimStart('/'));
+    }
+
+    /// <summary>
+    /// True for a path whose last segment has no file extension: /sites/42 and /sites/ are addresses of the
+    /// application, /assets/app-123.js is a file that is missing and stays a 404.
+    /// </summary>
+    internal static bool IsCandidate(string path)
+    {
+        var lastSegment = path.AsSpan(path.LastIndexOf('/') + 1);
+        return lastSegment.Contains('.') is false;
+    }
+}
+
+public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment hostingEnv, StaticFileFallback? fallback = null)
 {
     private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
     private readonly IWebHostEnvironment _hostingEnv = hostingEnv ?? throw new ArgumentNullException(nameof(hostingEnv));
+    private readonly string? _fallbackFile = fallback?.File;
     private static readonly FileExtensionContentTypeProvider _fileTypeProvider = new();
 
     private static string[]? _parsePatterns = default!;
@@ -87,13 +118,33 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
         }
         PathString path = context.Request.Path; // Cache PathString
         IFileInfo fileInfo = _hostingEnv.WebRootFileProvider.GetFileInfo(path);
+        var pathString = path.ToString();
+        bool isFallback = false;
         if (!fileInfo.Exists || fileInfo.IsDirectory)
         {
             await _next(context);
-            return;
+            if (_fallbackFile is null)
+            {
+                return;
+            }
+            // The fallback file is answered only when everything else had its turn and nothing took the request:
+            // no endpoint matched (an endpoint that answers 404 itself keeps its answer) and no other middleware
+            // answered. A path with a file extension is a file that is missing, not an address of the application.
+            if (context.Response.HasStarted
+                || context.Response.StatusCode != StatusCodes.Status404NotFound
+                || context.GetEndpoint() is not null
+                || StaticFileFallback.IsCandidate(pathString) is false)
+            {
+                return;
+            }
+            fileInfo = _hostingEnv.WebRootFileProvider.GetFileInfo(_fallbackFile);
+            if (!fileInfo.Exists || fileInfo.IsDirectory)
+            {
+                return;
+            }
+            isFallback = true;
         }
 
-        var pathString = path.ToString();
         // Patterns (AuthorizePaths, ParsePatterns) are matched against the canonical web-root-relative path of the file
         // that was actually found - not the raw request path. The file provider normalizes "//", "\" and similar
         // variants, so matching the raw path let "//protected/page.html" bypass an AuthorizePaths "/protected/*" rule.
@@ -101,7 +152,10 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
         if (HasHiddenSegment(matchPath))
         {
             // dot-directories (.git, .svn, .vscode, ...) are never served; dotfiles are already excluded by the provider
-            await _next(context);
+            if (isFallback is false)
+            {
+                await _next(context);
+            }
             return;
         }
         long length = fileInfo.Length;
@@ -284,6 +338,12 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
                 _logger?.LogError(ex, "Failed to serve static file {Path}", path);
 
                 context.Response.Clear();
+                if (isFallback)
+                {
+                    // the rest of the application already had its turn with this request
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
                 await _next(context);
                 return;
             }
