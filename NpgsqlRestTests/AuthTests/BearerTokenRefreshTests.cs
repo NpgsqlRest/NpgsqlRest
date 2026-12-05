@@ -28,7 +28,11 @@ public class BearerTokenRefreshTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-        builder.Services.AddAuthentication().AddBearerToken(Scheme);
+        // cookies as the default scheme, as in an application that has both (a challenge of the default scheme
+        // answers with a redirect to the login page)
+        builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddCookie()
+            .AddBearerToken(Scheme);
         builder.Services.AddAuthorization();
         _app = builder.Build();
         _app.UseAuthentication();
@@ -39,7 +43,7 @@ public class BearerTokenRefreshTests : IAsyncLifetime
         _app.MapGet("/me", (HttpContext ctx) => ctx.User.FindFirst("user_id")?.Value)
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser());
         await _app.StartAsync();
-        _client = new HttpClient { BaseAddress = new Uri(_app.Urls.First()) };
+        _client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(_app.Urls.First()) };
     }
 
     public async Task DisposeAsync()
@@ -107,6 +111,27 @@ public class BearerTokenRefreshTests : IAsyncLifetime
     public async Task Invalid_refresh_token_is_rejected()
     {
         using var response = await Refresh("not-a-valid-refresh-token");
+        // 401 for the caller of an API, not a redirect to the login page of the cookie scheme
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        response.Headers.Location.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"refreshToken":"abc"}""")] // the key of the JWT refresh endpoint, not of this one
+    [InlineData("""{"refresh":null}""")]
+    [InlineData("""{"refresh":""}""")]
+    [InlineData("{}")]
+    [InlineData("")]
+    [InlineData("[1,2]")]
+    [InlineData("not json")]
+    public async Task Request_without_a_refresh_token_is_a_bad_request(string body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/bt-refresh")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        using var response = await _client.SendAsync(request);
+
+        $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}".Should().Be("400 ");
     }
 }

@@ -46,21 +46,25 @@ public class TokenRefreshAuth
             var refreshTokenProtector = bearerTokenOptions.Get(scheme).RefreshTokenProtector;
             var timeProvider = app.Services.GetRequiredService<TimeProvider>();
 
-            string refreshToken;
-            IResult result;
+            string? refreshToken = null;
 
             try
             {
                 using var reader = new StreamReader(context.Request.Body);
                 var body = await reader.ReadToEndAsync();
                 var node = JsonNode.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
-                refreshToken = node!["refresh"]?.ToString() ?? throw new ArgumentException("refresh token is null");
+                refreshToken = (node as JsonObject)?["refresh"]?.ToString();
             }
-            catch (Exception ex)
+            catch (System.Text.Json.JsonException)
             {
-                logger?.LogError(ex, "Failed to read refresh token from request body.");
-                result = Results.BadRequest(context.Response);
-                await result.ExecuteAsync(context);
+                // a body that is not JSON: answered as a body without the token
+            }
+            if (string.IsNullOrEmpty(refreshToken))
+            {
+                // A mistake of the caller, not of the server. (This used to answer 500: the 400 result was given the
+                // response object as its value, and writing that as JSON failed.)
+                logger?.LogWarning("Refresh request to {RefreshPath} without a refresh token: the body must be a JSON object with the property \"refresh\".", refreshPath);
+                context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
                 return;
             }
 
@@ -73,8 +77,9 @@ public class TokenRefreshAuth
                 timeProvider.GetUtcNow() >= expiresUtc ||
                 refreshTicket.Principal.Identity?.IsAuthenticated is not true)
             {
-                result = Results.Challenge();
-                await result.ExecuteAsync(context);
+                // 401, and not a challenge of the default scheme: with cookie authentication as the default, a challenge
+                // answers a refresh request with a redirect to the login page.
+                context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
                 return;
             }
 
