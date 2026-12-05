@@ -259,6 +259,31 @@ public static class LoginHandler
                     }
                 }
 
+                // The scheme comes from the login routine. One that cannot sign in (not registered, misspelled, or passed
+                // through from the request) is answered with 400 and a log line that names it. Signing in with it
+                // throws, which used to answer 500 with an "Error executing command" log.
+                if (scheme is not null
+                    && context.RequestServices.GetService(typeof(Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider))
+                        is Microsoft.AspNetCore.Authentication.IAuthenticationSchemeProvider schemeProvider)
+                {
+                    static bool CanSignIn(Microsoft.AspNetCore.Authentication.AuthenticationScheme s) =>
+                        typeof(Microsoft.AspNetCore.Authentication.IAuthenticationSignInHandler).IsAssignableFrom(s.HandlerType);
+
+                    var registered = await schemeProvider.GetSchemeAsync(scheme);
+                    if (registered is null || CanSignIn(registered) is false)
+                    {
+                        var available = string.Join(", ", (await schemeProvider.GetAllSchemesAsync()).Where(CanSignIn).Select(s => s.Name));
+                        Logger?.LogError("Login endpoint {Path}: the routine returned the authentication scheme \"{Scheme}\", which is not a scheme that can sign in. Schemes that can: {Schemes}",
+                            context.Request.Path, scheme, available);
+                        await Results.Problem(
+                            type: null,
+                            statusCode: (int)HttpStatusCode.BadRequest,
+                            title: "Unknown authentication scheme",
+                            detail: null).ExecuteAsync(context);
+                        return;
+                    }
+                }
+
                 if (Results.SignIn(principal: principal, authenticationScheme: scheme) is not SignInHttpResult result)
                 {
                     Logger?.LogError("Failed in constructing user identity for authentication.");

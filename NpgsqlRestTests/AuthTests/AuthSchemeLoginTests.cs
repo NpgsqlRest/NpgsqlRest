@@ -55,6 +55,17 @@ public static partial class Database
         login
         ';
 
+        -- a login that returns a scheme nobody registered (misspelled, or passed through from the request)
+        create function ast_login_unknown_scheme(_scheme text)
+        returns table (scheme text, name_identifier text, name text)
+        language sql as $$
+        select _scheme, 'user_x', 'User X';
+        $$;
+        comment on function ast_login_unknown_scheme(text) is '
+        HTTP GET
+        login
+        ';
+
         -- logout that names a JWT scheme (stateless: nothing to sign out of) together with a cookie scheme
         create function ast_logout_jwt_and_cookie()
         returns table (scheme text)
@@ -212,5 +223,29 @@ public class AuthSchemeLoginTests(AuthSchemeTestFixture test)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
         cookies!.Should().Contain(c => c.StartsWith(".main-cookie=;"), "the cookie scheme is signed out");
+    }
+
+    /// <summary>
+    /// A scheme that cannot sign in is the caller's or the routine's mistake: 400 with a title that says so, not 500.
+    /// </summary>
+    [Fact]
+    public async Task Scheme_that_is_not_registered_is_a_bad_request()
+    {
+        using var client = test.CreateClient();
+        using var response = await client.GetAsync("/api/ast-login-unknown-scheme?scheme=no_such_scheme");
+
+        $"{(int)response.StatusCode} {response.Content.Headers.ContentType?.MediaType} {await response.Content.ReadAsStringAsync()}"
+            .Should().Be("""400 application/problem+json {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Unknown authentication scheme","status":400}""");
+        response.Headers.Contains("Set-Cookie").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Scheme_passed_through_the_same_routine_signs_in_when_it_is_registered()
+    {
+        using var client = test.CreateClient();
+        using var response = await client.GetAsync("/api/ast-login-unknown-scheme?scheme=Cookies");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        string.Join(";", response.Headers.GetValues("Set-Cookie")).Should().Contain(".main-cookie=");
     }
 }
