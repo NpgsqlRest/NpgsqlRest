@@ -47,12 +47,21 @@ user_context';
 comment on function smoke_context_left() is 'HTTP GET';
 SQL
 
+# Static files of a single-page app: a page, a script, a fallback file and a Cache-Control rule.
+WWW="$(mktemp -d)"
+mkdir -p "$WWW/assets"
+printf '<html><body><div id="app"></div></body></html>' > "$WWW/index.html"
+printf 'console.log(1);' > "$WWW/assets/app.js"
+
 # The default configuration requires authorization on every endpoint; smoke_secret keeps its own `authorize`.
 "$BIN" "--ConnectionStrings:Default=$PGCONN;Database=$DB" "--Urls=http://127.0.0.1:$PORT" "--NpgsqlRest:RequiresAuthorization=false" \
+  "--StaticFiles:Enabled=true" "--StaticFiles:RootPath=$WWW" "--StaticFiles:FallbackFilePath=index.html" \
+  "--StaticFiles:PathHeaders:0:Paths:0=/assets/**" "--StaticFiles:PathHeaders:0:Headers:0=Cache-Control: public, max-age=60" \
   < /dev/null > "$LOG" 2>&1 &
 PID=$!
 cleanup() {
   kill "$PID" 2>/dev/null || true
+  rm -rf "$WWW"
   $PSQL -q -d postgres -c "drop database if exists $DB with (force)" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -93,5 +102,16 @@ check "200 parallel requests with context" '200' \
   "$(seq 1 200 | xargs -P 20 -I{} curl -s -H 'X-Smoke: smoke header' "$B/api/smoke-context?p={}" | grep -o '"ip":"127.0.0.1","header":"smoke header"' | wc -l | tr -d ' ')"
 check "200 parallel requests" '200' \
   "$(seq 1 200 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' "$B/api/smoke-rows?count=10" | grep -c '^200$')"
+# Static files: the file with its length and its header by path, a part of it, the fallback file for an address of the
+# app, and 404 for a missing file and for an address under the prefix of the API.
+header() { tr -d '\r' | grep -i "^$1:" | sed 's/^[^:]*: *//' | tr '\n' ' ' | sed 's/ $//'; }
+check "GET static file"     'console.log(1); [200 text/javascript]' "$(curl -s -w ' [%{http_code} %{content_type}]' "$B/assets/app.js")"
+check "static file length"  '15' "$(curl -s -D - -o /dev/null "$B/assets/app.js" | header content-length)"
+check "static file header by path" 'public, max-age=60' "$(curl -s -D - -o /dev/null "$B/assets/app.js" | header cache-control)"
+check "GET part of a static file" 'log [206]' "$(curl -s -w ' [%{http_code}]' -H 'Range: bytes=8-10' "$B/assets/app.js")"
+check "part of a static file, Content-Range" 'bytes 8-10/15' "$(curl -s -D - -o /dev/null -H 'Range: bytes=8-10' "$B/assets/app.js" | header content-range)"
+check "GET address of the app" '<html><body><div id="app"></div></body></html> [200 text/html]' "$(curl -s -w ' [%{http_code} %{content_type}]' "$B/sites/42")"
+check "GET missing file"    '[404]' "$(curl -s -o /dev/null -w '[%{http_code}]' "$B/assets/missing.js")"
+check "GET unknown address under the API prefix" '[404]' "$(curl -s -o /dev/null -w '[%{http_code}]' "$B/api/no-such-endpoint")"
 kill -0 "$PID" 2>/dev/null || { echo "FAIL: server died"; cat "$LOG"; exit 1; }
 echo "ok   server alive after all requests"

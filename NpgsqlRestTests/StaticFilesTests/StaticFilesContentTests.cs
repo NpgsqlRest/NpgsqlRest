@@ -136,4 +136,56 @@ public class StaticFilesContentTests(StaticFilesFallbackTestFixture test)
         $"{(int)response.StatusCode} [{response.Content.Headers.ContentRange}] [{response.Headers.AcceptRanges}] {await response.Content.ReadAsStringAsync()}"
             .Should().Be("200 [] [] <html><body><div id=\"app\"></div><p>user=null</p></body></html>");
     }
+
+    /// <summary>
+    /// The same requests to the static file middleware of ASP.NET Core, on the same file: the answers are the same
+    /// (status, Content-Range, Content-Length and the bytes).
+    /// The one difference is left out: a range in another unit ("items=0-2") is answered as a range of bytes there, and
+    /// with the whole file here, as RFC 9110 says for a unit the server does not know.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("bytes=0-6")]
+    [InlineData("bytes=8-")]
+    [InlineData("bytes=-7")]
+    [InlineData("bytes=-100")]
+    [InlineData("bytes=8-1000")]
+    [InlineData("bytes=0-0")]
+    [InlineData("bytes=18-18")]
+    [InlineData("bytes=19-")]
+    [InlineData("bytes=100-200")]
+    [InlineData("bytes=-0")]
+    [InlineData("bytes=0-2,5-7")]
+    [InlineData("bytes=abc")]
+    [InlineData("bytes=5-2")]
+    [InlineData("bytes= 2 - 4 ")]
+    [InlineData("BYTES=2-4")]
+    public async Task Range_requests_are_answered_as_the_static_files_of_aspnet_core_answer_them(string? range)
+    {
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(new Microsoft.AspNetCore.Builder.WebApplicationOptions { WebRootPath = test.WebRootPath });
+        Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseUrls(builder.WebHost, "http://127.0.0.1:0");
+        await using var reference = builder.Build();
+        Microsoft.AspNetCore.Builder.StaticFileExtensions.UseStaticFiles(reference);
+        await reference.StartAsync();
+        try
+        {
+            async Task<string> Answer(string address)
+            {
+                using var client = Client();
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(address.TrimEnd('/') + "/assets/app.js"));
+                if (range is not null)
+                {
+                    request.Headers.TryAddWithoutValidation("Range", range);
+                }
+                using var response = await client.SendAsync(request);
+                return $"{(int)response.StatusCode} [{response.Content.Headers.ContentRange}] {response.Content.Headers.ContentLength} {await response.Content.ReadAsStringAsync()}";
+            }
+
+            (await Answer(test.SpaAddress)).Should().Be(await Answer(reference.Urls.First()));
+        }
+        finally
+        {
+            await reference.StopAsync();
+        }
+    }
 }
