@@ -16,10 +16,17 @@ namespace NpgsqlRestClient;
 /// (StaticFiles:FallbackFilePath). It is what a single-page app with client-side routing needs: its own addresses
 /// (/sites/42) exist only in the browser, and a reload or a shared link asks the server for them.
 /// </summary>
-public sealed class StaticFileFallback(string? file)
+public sealed class StaticFileFallback(string? file, string? apiPathPrefix = null)
 {
     /// <summary>The path of the file in the web root, starting with "/". Null when there is no fallback.</summary>
     public string? File { get; } = Normalize(file);
+
+    /// <summary>
+    /// The path that the endpoints of the API are under (NpgsqlRest:UrlPathPrefix, "/api"). An address under it that
+    /// is not an endpoint is a mistake in a call of the API, not an address of the application: it stays a 404.
+    /// Null when the endpoints have no prefix of their own.
+    /// </summary>
+    public string? ApiPathPrefix { get; } = Normalize(apiPathPrefix?.Trim().Trim('/'));
 
     internal static string? Normalize(string? file)
     {
@@ -32,12 +39,23 @@ public sealed class StaticFileFallback(string? file)
 
     /// <summary>
     /// True for a path whose last segment has no file extension: /sites/42 and /sites/ are addresses of the
-    /// application, /assets/app-123.js is a file that is missing and stays a 404.
+    /// application, /assets/app-123.js is a file that is missing and stays a 404. And so does a path under the
+    /// prefix of the API.
     /// </summary>
-    internal static bool IsCandidate(string path)
+    public bool IsCandidate(string path)
     {
         var lastSegment = path.AsSpan(path.LastIndexOf('/') + 1);
-        return lastSegment.Contains('.') is false;
+        if (lastSegment.Contains('.'))
+        {
+            return false;
+        }
+        if (ApiPathPrefix is not null
+            && path.StartsWith(ApiPathPrefix, StringComparison.OrdinalIgnoreCase)
+            && (path.Length == ApiPathPrefix.Length || path[ApiPathPrefix.Length] == '/'))
+        {
+            return false;
+        }
+        return true;
     }
 }
 
@@ -117,6 +135,7 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
     private readonly StaticFilePathHeaders? _pathHeaders = pathHeaders is { Count: > 0 } ? pathHeaders : null;
     private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
     private readonly IWebHostEnvironment _hostingEnv = hostingEnv ?? throw new ArgumentNullException(nameof(hostingEnv));
+    private readonly StaticFileFallback? _fallback = fallback?.File is null ? null : fallback;
     private readonly string? _fallbackFile = fallback?.File;
     private static readonly FileExtensionContentTypeProvider _fileTypeProvider = new();
 
@@ -205,7 +224,8 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
             if (context.Response.HasStarted
                 || context.Response.StatusCode != StatusCodes.Status404NotFound
                 || context.GetEndpoint() is not null
-                || StaticFileFallback.IsCandidate(pathString) is false)
+                || _fallback is null
+                || _fallback.IsCandidate(pathString) is false)
             {
                 return;
             }

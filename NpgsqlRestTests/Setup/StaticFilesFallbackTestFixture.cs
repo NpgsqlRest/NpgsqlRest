@@ -109,11 +109,13 @@ public class StaticFilesFallbackTestFixture : IDisposable
 
         if (pathHeaders is null)
         {
+            // no prefix of the API: every address without a file extension is an address of the application
             app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile));
         }
         else
         {
-            app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile), pathHeaders);
+            // as the client does it: the endpoints of the API are under /api (NpgsqlRest:UrlPathPrefix)
+            app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile, "/api"), pathHeaders);
         }
 
         // a middleware that answers a request itself, without an endpoint (as the authentication callbacks do)

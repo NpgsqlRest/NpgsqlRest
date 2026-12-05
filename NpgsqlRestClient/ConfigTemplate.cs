@@ -1118,7 +1118,7 @@ public static partial class ConfigSchemaGenerator
         "UnauthorizedReturnToQueryParameter": "return_to",
         //
         // The file that is answered for a GET or HEAD request that matches no file and no endpoint, for single-page apps with client-side routing: "index.html".
-        // The path is relative to the RootPath property. Requests with a file extension in the last path segment (/assets/app.js) are left out and stay 404.
+        // The path is relative to the RootPath property. Requests with a file extension in the last path segment (/assets/app.js) and requests under NpgsqlRest.UrlPathPrefix (/api/no-such-endpoint) are left out and stay 404.
         // The file is served as any other static file: AuthorizePaths and ParseContentOptions apply to it. Set to null to disable (default).
         //
         "FallbackFilePath": null,

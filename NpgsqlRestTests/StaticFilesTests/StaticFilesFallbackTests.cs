@@ -37,7 +37,8 @@ public class StaticFilesFallbackTests(StaticFilesFallbackTestFixture test)
     [InlineData("/sites")]
     [InlineData("/sites/42?tab=map")]
     [InlineData("/docs")] // a directory without a default file
-    [InlineData("/api/not-an-endpoint")]
+    [InlineData("/apix/42")] // not under the prefix of the API (/api)
+    [InlineData("/app/api/42")]
     public async Task Address_of_the_application_is_answered_with_the_fallback_file(string path)
     {
         (await Get(test.SpaAddress, path)).Should().Be("200 text/html " + Index);
@@ -59,6 +60,35 @@ public class StaticFilesFallbackTests(StaticFilesFallbackTestFixture test)
     public async Task Missing_file_with_an_extension_stays_404(string path)
     {
         (await Get(test.SpaAddress, path)).Should().Be("404  ");
+    }
+
+    [Theory]
+    [InlineData("/api/not-an-endpoint")]
+    [InlineData("/api/sites/42")]
+    [InlineData("/api")]
+    [InlineData("/api/")]
+    [InlineData("/API/Not-An-Endpoint")]
+    public async Task Address_under_the_prefix_of_the_api_that_is_not_an_endpoint_stays_404(string path)
+    {
+        (await Get(test.SpaAddress, path)).Should().Be("404  ");
+    }
+
+    [Theory]
+    [InlineData("/api", "/api/x", false)]
+    [InlineData("/api", "/api", false)]
+    [InlineData("/api", "/Api/x/y", false)]
+    [InlineData("/api", "/apix", true)]
+    [InlineData("/api", "/sites/42", true)]
+    [InlineData("api/", "/api/x", false)]
+    [InlineData("/api/v1/", "/api/v1/x", false)]
+    [InlineData("/api/v1/", "/api/v2/x", true)]
+    [InlineData("/", "/api/x", true)]   // endpoints without a prefix of their own: nothing is left out
+    [InlineData("", "/api/x", true)]
+    [InlineData(null, "/api/x", true)]
+    [InlineData("/api", "/sites/app.js", false)] // a file extension
+    public void Address_is_a_candidate_for_the_fallback_file(string? apiPathPrefix, string path, bool expected)
+    {
+        new StaticFileFallback("index.html", apiPathPrefix).IsCandidate(path).Should().Be(expected);
     }
 
     [Fact]

@@ -146,12 +146,14 @@ public class App
             availableEnvVars,
             _builder.ClientLogger);
 
-        var fallback = new StaticFileFallback(_config.GetConfigStr("FallbackFilePath", staticFilesCfg));
+        var fallback = new StaticFileFallback(
+            _config.GetConfigStr("FallbackFilePath", staticFilesCfg),
+            _config.GetConfigStr("UrlPathPrefix", _config.NpgsqlRestCfg) ?? "/api");
         if (fallback.File is not null)
         {
             if (app.Environment.WebRootFileProvider.GetFileInfo(fallback.File).Exists)
             {
-                _builder.ClientLogger?.LogDebug("Static files fallback file is {FallbackFile}: it is answered for GET requests that match no file and no endpoint.", fallback.File);
+                _builder.ClientLogger?.LogDebug("Static files fallback file is {FallbackFile}: it is answered for GET requests that match no file and no endpoint, except under {ApiPathPrefix}.", fallback.File, fallback.ApiPathPrefix);
             }
             else
             {
