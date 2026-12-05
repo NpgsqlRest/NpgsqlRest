@@ -24,6 +24,8 @@ public class StaticFilesFallbackTestFixture : IDisposable
     private readonly List<WebApplication> _apps = [];
     private readonly string _webRootPath;
 
+    public string WebRootPath => _webRootPath;
+
     /// <summary>FallbackFilePath = "index.html"</summary>
     public string SpaAddress { get; }
     /// <summary>FallbackFilePath = "protected/app.html"</summary>

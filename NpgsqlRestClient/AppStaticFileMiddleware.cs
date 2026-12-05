@@ -161,6 +161,9 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
         long length = fileInfo.Length;
         DateTimeOffset lastModified = fileInfo.LastModified.ToUniversalTime();
         bool isInParsePattern = false;
+        // the part of the file that is answered: all of it, unless the request asks for a range
+        long rangeStart = 0;
+        long rangeLength = length;
 
         if (_checkAuthorize is true)
         {
@@ -257,6 +260,26 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
             context.Response.Headers[HeaderNames.AcceptRanges] = "bytes";
             // the size of the file, for download progress and for HEAD requests
             context.Response.ContentLength = length;
+
+            // A part of the file (Range: bytes=...): what a browser asks for to seek in a video or an audio file
+            // and to resume a download.
+            switch (GetRange(context.Request, etagString, lastModified, length, out rangeStart, out rangeLength))
+            {
+                case RangeResult.Partial:
+                    context.Response.StatusCode = StatusCodes.Status206PartialContent;
+                    context.Response.Headers[HeaderNames.ContentRange] = string.Concat(
+                        "bytes ", rangeStart.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        "-", (rangeStart + rangeLength - 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        "/", length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    context.Response.ContentLength = rangeLength;
+                    break;
+                case RangeResult.NotSatisfiable:
+                    context.Response.StatusCode = StatusCodes.Status416RangeNotSatisfiable;
+                    context.Response.Headers[HeaderNames.ContentRange] = string.Concat("bytes */", length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    context.Response.ContentLength = 0;
+                    context.Response.Headers.Remove(HeaderNames.ContentType);
+                    return;
+            }
         }
         else
         {
@@ -285,7 +308,31 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
                 if (_parser is null || isInParsePattern is false)
                 {
                     using var fileStream = new FileStream(fileInfo.PhysicalPath!, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 8192, useAsync: true);
-                    await fileStream.CopyToAsync(context.Response.Body, context.RequestAborted);
+                    if (rangeStart == 0 && rangeLength == length)
+                    {
+                        await fileStream.CopyToAsync(context.Response.Body, context.RequestAborted);
+                        return;
+                    }
+                    fileStream.Seek(rangeStart, SeekOrigin.Begin);
+                    byte[] part = ArrayPool<byte>.Shared.Rent(64 * 1024);
+                    try
+                    {
+                        long left = rangeLength;
+                        while (left > 0)
+                        {
+                            int read = await fileStream.ReadAsync(part.AsMemory(0, (int)Math.Min(part.Length, left)), context.RequestAborted);
+                            if (read == 0)
+                            {
+                                break;
+                            }
+                            await context.Response.Body.WriteAsync(part.AsMemory(0, read), context.RequestAborted);
+                            left -= read;
+                        }
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(part);
+                    }
                     return;
                 }
 
@@ -352,6 +399,75 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
         }
 
         // HEAD request completes here
+    }
+
+    internal enum RangeResult { Whole, Partial, NotSatisfiable }
+
+    /// <summary>
+    /// Reads the Range header of a request for a file of the given length. One range of bytes is answered
+    /// (bytes=0-99, bytes=100-, bytes=-100). A request for several ranges, another unit, a header that cannot be read
+    /// or an If-Range condition that does not hold is answered with the whole file, as the standard allows.
+    /// </summary>
+    internal static RangeResult GetRange(HttpRequest request, string etag, DateTimeOffset lastModified, long length, out long start, out long rangeLength)
+    {
+        start = 0;
+        rangeLength = length;
+        var value = request.Headers[HeaderNames.Range];
+        if (value.Count != 1
+            || RangeHeaderValue.TryParse(value[0], out var range) is false
+            || range is null
+            || range.Unit.Equals("bytes", StringComparison.OrdinalIgnoreCase) is false
+            || range.Ranges.Count != 1)
+        {
+            return RangeResult.Whole;
+        }
+
+        // If-Range: the range is wanted only if the file is still the one the client has a part of
+        var ifRange = request.Headers[HeaderNames.IfRange];
+        if (ifRange.Count > 0)
+        {
+            if (ifRange.Count != 1 || RangeConditionHeaderValue.TryParse(ifRange[0], out var condition) is false || condition is null)
+            {
+                return RangeResult.Whole;
+            }
+            if (condition.EntityTag is not null)
+            {
+                if (condition.EntityTag.IsWeak || string.Equals(condition.EntityTag.Tag.Value, etag, StringComparison.Ordinal) is false)
+                {
+                    return RangeResult.Whole;
+                }
+            }
+            else if (condition.LastModified is null || lastModified.ToUnixTimeSeconds() > condition.LastModified.Value.ToUnixTimeSeconds())
+            {
+                return RangeResult.Whole;
+            }
+        }
+
+        var item = range.Ranges.First();
+        long end;
+        if (item.From is null)
+        {
+            // the last N bytes
+            var last = item.To ?? 0;
+            if (last <= 0 || length == 0)
+            {
+                return RangeResult.NotSatisfiable;
+            }
+            start = Math.Max(0, length - last);
+            end = length - 1;
+        }
+        else
+        {
+            start = item.From.Value;
+            if (start >= length)
+            {
+                start = 0;
+                return RangeResult.NotSatisfiable;
+            }
+            end = item.To is null ? length - 1 : Math.Min(item.To.Value, length - 1);
+        }
+        rangeLength = end - start + 1;
+        return RangeResult.Partial;
     }
 
     /// <summary>
