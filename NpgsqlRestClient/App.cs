@@ -158,7 +158,17 @@ public class App
                 _builder.ClientLogger?.LogWarning("StaticFiles:FallbackFilePath {FallbackFile} does not exist in {WebRootPath}. Requests that match no file and no endpoint are answered with 404 until it does.", fallback.File, app.Environment.WebRootPath);
             }
         }
-        app.UseMiddleware<AppStaticFileMiddleware>(fallback);
+        var pathHeaders = new StaticFilePathHeaders(staticFilesCfg.GetSection("PathHeaders").GetChildren().Select(rule =>
+            (_config.GetConfigEnumerable("Paths", rule), _config.GetConfigEnumerable("Headers", rule))));
+        foreach (var invalid in pathHeaders.Invalid)
+        {
+            _builder.ClientLogger?.LogWarning("StaticFiles:PathHeaders: {Entry} is left out. A rule needs Paths and Headers, and a header is written as \"Name: value\".", invalid);
+        }
+        if (pathHeaders.Count > 0)
+        {
+            _builder.ClientLogger?.LogDebug("Static files have {Count} rule(s) with headers by path (StaticFiles:PathHeaders).", pathHeaders.Count);
+        }
+        app.UseMiddleware<AppStaticFileMiddleware>(fallback, pathHeaders);
         _builder.ClientLogger?.LogDebug("Serving static files from {WebRootPath}. Parsing following file path patterns: {filePaths}", app.Environment.WebRootPath, filePaths);
     }
 

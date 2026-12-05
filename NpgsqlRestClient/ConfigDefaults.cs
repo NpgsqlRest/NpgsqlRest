@@ -438,6 +438,7 @@ public static class ConfigDefaults
             ["UnauthorizedRedirectPath"] = "/",
             ["UnauthorizedReturnToQueryParameter"] = "return_to",
             ["FallbackFilePath"] = null,
+            ["PathHeaders"] = new JsonArray(),
             ["ParseContentOptions"] = new JsonObject
             {
                 ["Enabled"] = false,

@@ -41,8 +41,80 @@ public sealed class StaticFileFallback(string? file)
     }
 }
 
-public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment hostingEnv, StaticFileFallback? fallback = null)
+/// <summary>
+/// Response headers for static files by path (StaticFiles:PathHeaders): a list of rules, each with the path patterns
+/// it applies to and the headers it sets. Typically Cache-Control: a long life for files with a hash in the name,
+/// no-cache for the page that refers to them.
+/// </summary>
+public sealed class StaticFilePathHeaders
 {
+    private readonly (string[] Paths, (string Name, string Value)[] Headers)[] _rules;
+
+    /// <summary>Entries that were left out because they cannot be read, for a warning at startup.</summary>
+    public List<string> Invalid { get; } = [];
+
+    public int Count => _rules.Length;
+
+    public StaticFilePathHeaders(IEnumerable<(IEnumerable<string>? Paths, IEnumerable<string>? Headers)>? rules)
+    {
+        List<(string[], (string, string)[])> list = [];
+        foreach (var (paths, headers) in rules ?? [])
+        {
+            var patterns = (paths ?? []).Where(p => string.IsNullOrWhiteSpace(p) is false).Select(p => p.Trim()).ToArray();
+            List<(string, string)> parsed = [];
+            foreach (var header in headers ?? [])
+            {
+                // "Name: value" - the value may contain colons itself
+                var colon = header?.IndexOf(':') ?? -1;
+                var name = colon > 0 ? header![..colon].Trim() : "";
+                var value = colon > 0 ? header![(colon + 1)..].Trim() : "";
+                if (name.Length == 0 || value.Length == 0 || name.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || value.Any(char.IsControl))
+                {
+                    Invalid.Add(header ?? "null");
+                    continue;
+                }
+                parsed.Add((name, value));
+            }
+            if (patterns.Length == 0 || parsed.Count == 0)
+            {
+                if (patterns.Length == 0 && parsed.Count > 0)
+                {
+                    Invalid.Add("a rule without Paths");
+                }
+                continue;
+            }
+            list.Add((patterns, parsed.ToArray()));
+        }
+        _rules = list.ToArray();
+    }
+
+    /// <summary>
+    /// Sets the headers of every rule that has a pattern matching the path, in the order of the rules: a later rule
+    /// replaces a header that an earlier one has set.
+    /// </summary>
+    public void Apply(string matchPath, IHeaderDictionary headers)
+    {
+        for (int i = 0; i < _rules.Length; i++)
+        {
+            var (paths, values) = _rules[i];
+            for (int j = 0; j < paths.Length; j++)
+            {
+                if (Parser.IsPatternMatch(matchPath, paths[j]))
+                {
+                    for (int k = 0; k < values.Length; k++)
+                    {
+                        headers[values[k].Name] = values[k].Value;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment hostingEnv, StaticFileFallback? fallback = null, StaticFilePathHeaders? pathHeaders = null)
+{
+    private readonly StaticFilePathHeaders? _pathHeaders = pathHeaders is { Count: > 0 } ? pathHeaders : null;
     private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
     private readonly IWebHostEnvironment _hostingEnv = hostingEnv ?? throw new ArgumentNullException(nameof(hostingEnv));
     private readonly string? _fallbackFile = fallback?.File;
@@ -234,6 +306,8 @@ public class AppStaticFileMiddleware(RequestDelegate next, IWebHostEnvironment h
             : "application/octet-stream";
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = contentType;
+        // headers by path (StaticFiles:PathHeaders); the headers of parsed files are set after them and win
+        _pathHeaders?.Apply(matchPath, context.Response.Headers);
 
         if (isInParsePattern is false)
         {

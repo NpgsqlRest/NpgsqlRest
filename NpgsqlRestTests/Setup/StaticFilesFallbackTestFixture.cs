@@ -15,7 +15,7 @@ public class StaticFilesFallbackTestFixtureCollection : ICollectionFixture<Stati
 
 /// <summary>
 /// Three applications that serve the same web root with a different StaticFiles:FallbackFilePath:
-/// "index.html" (a single-page app), "protected/app.html" (a fallback file behind AuthorizePaths) and
+/// "index.html" (a single-page app, also with StaticFiles:PathHeaders), "protected/app.html" (a fallback file behind AuthorizePaths) and
 /// "missing.html" (a fallback file that does not exist).
 /// The static settings of the middleware are the same as in StaticFilesTestFixture (they are shared by the process).
 /// </summary>
@@ -48,12 +48,22 @@ public class StaticFilesFallbackTestFixture : IDisposable
         File.WriteAllText(Path.Combine(_webRootPath, "protected", "app.html"), ProtectedHtml);
         File.WriteAllText(Path.Combine(_webRootPath, "login.html"), "<html><body>login</body></html>");
 
-        SpaAddress = Start("index.html");
+        File.WriteAllText(Path.Combine(_webRootPath, "assets", "override.js"), "1;");
+        File.WriteAllText(Path.Combine(_webRootPath, "robots.txt"), "User-agent: *");
+
+        // StaticFiles:PathHeaders of the first application
+        SpaAddress = Start("index.html", new StaticFilePathHeaders(
+        [
+            (["/assets/**"], ["Cache-Control: public, max-age=31536000, immutable"]),
+            (["*.js", "*.css"], ["X-Kind: script-or-style"]),
+            (["/assets/override.js"], ["Cache-Control: no-cache"]),
+            (["*.html"], ["Cache-Control: max-age=60", "X-Page: yes"]),
+        ]));
         ProtectedAddress = Start("/protected/app.html");
         MissingAddress = Start("missing.html");
     }
 
-    private string Start(string fallbackFile)
+    private string Start(string fallbackFile, StaticFilePathHeaders? pathHeaders = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { WebRootPath = _webRootPath });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -97,7 +107,14 @@ public class StaticFilesFallbackTestFixture : IDisposable
             availableEnvVars: null,
             logger: null);
 
-        app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile));
+        if (pathHeaders is null)
+        {
+            app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile));
+        }
+        else
+        {
+            app.UseMiddleware<AppStaticFileMiddleware>(new StaticFileFallback(fallbackFile), pathHeaders);
+        }
 
         // a middleware that answers a request itself, without an endpoint (as the authentication callbacks do)
         app.Use(async (context, next) =>
